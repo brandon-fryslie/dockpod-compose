@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"io/ioutil"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -89,10 +88,10 @@ type imageProgress struct {
 type mockDockerClient struct{}
 
 func (m *mockDockerClient) ImagePull(ctx context.Context, refStr string, options types.ImagePullOptions) (io.ReadCloser, error) {
-	return ioutil.NopCloser(bytes.NewBuffer([]byte("Pulling from library/testImage"))), nil
+	return io.NopCloser(bytes.NewBuffer([]byte("Pulling from library/testImage"))), nil
 }
 func (m *mockDockerClient) ImageBuild(ctx context.Context, buildContext io.Reader, options types.ImageBuildOptions) (types.ImageBuildResponse, error) {
-	return types.ImageBuildResponse{Body: ioutil.NopCloser(bytes.NewBuffer([]byte("BUILT library/testImage"))), OSType: "linux baby!"}, nil
+	return types.ImageBuildResponse{Body: io.NopCloser(bytes.NewBuffer([]byte("BUILT library/testImage"))), OSType: "linux baby!"}, nil
 }
 func (m *mockDockerClient) ContainerCreate(ctx context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, containerName string) (container.ContainerCreateCreatedBody, error) {
 	return container.ContainerCreateCreatedBody{ID: "myContainerId001"}, nil
@@ -103,7 +102,7 @@ func (m *mockDockerClient) ContainerStart(ctx context.Context, containerID strin
 }
 
 func (m *mockDockerClient) ContainerLogs(ctx context.Context, container string, options types.ContainerLogsOptions) (io.ReadCloser, error) {
-	return ioutil.NopCloser(bytes.NewBuffer([]byte("SHOWING LOGS for library/testImage"))), nil
+	return io.NopCloser(bytes.NewBuffer([]byte("SHOWING LOGS for library/testImage"))), nil
 }
 
 func (m *mockDockerClient) NetworkList(ctx context.Context, options types.NetworkListOptions) ([]types.NetworkResource, error) {

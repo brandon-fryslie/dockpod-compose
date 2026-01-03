@@ -7,7 +7,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
 	"runtime"
@@ -119,7 +118,7 @@ func main() {
 		os.Exit(0)
 	}
 
-	data, err := ioutil.ReadFile(dockerComposeFile)
+	data, err := os.ReadFile(dockerComposeFile)
 	if err != nil {
 		e := errors.Wrap(err, "unable to read docker-compose file")
 		log.Fatalf("%+v", e)

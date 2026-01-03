@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,7 +169,7 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 	if err != nil {
 		return "", errors.Wrapf(err, "unable to open Dockerfile %v", dockerFilePath)
 	}
-	readDockerFile, err := ioutil.ReadAll(dockerFileReader)
+	readDockerFile, err := io.ReadAll(dockerFileReader)
 	if err != nil {
 		return "", errors.Wrapf(err, "unable to read dockerfile %v", dockerFile)
 	}

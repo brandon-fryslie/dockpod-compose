@@ -2,7 +2,7 @@ package meli
 
 import (
 	"context"
-	"io/ioutil"
+	"io"
 	"testing"
 )
 
@@ -17,7 +17,7 @@ func TestCreateDockerVolume(t *testing.T) {
 	}
 	var ctx = context.Background()
 	cli := &mockDockerClient{}
-	dst := ioutil.Discard
+	dst := io.Discard
 	for _, v := range tt {
 		actual, err := CreateDockerVolume(ctx, cli, v.name, v.driver, dst)
 		if err != nil {
@@ -32,7 +32,7 @@ func TestCreateDockerVolume(t *testing.T) {
 func BenchmarkCreateDockerVolume(b *testing.B) {
 	var ctx = context.Background()
 	cli := &mockDockerClient{}
-	dst := ioutil.Discard
+	dst := io.Discard
 	for n := 0; n < b.N; n++ {
 		_, _ = CreateDockerVolume(ctx, cli, "name", "local", dst)
 	}

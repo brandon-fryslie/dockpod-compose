@@ -3,7 +3,7 @@ package meli
 import (
 	"encoding/base64"
 	"encoding/json"
-	"io/ioutil"
+	"os"
 	"os/user"
 	"runtime"
 	"strings"
@@ -46,7 +46,7 @@ func LoadAuth() {
 
 	// TODO: the config can be in many places
 	// try to find them and use them; https://github.com/docker/docker-py/blob/e9fab1432b974ceaa888b371e382dfcf2f6556e4/docker/auth.py#L269
-	dockerAuth, err := ioutil.ReadFile(usr.HomeDir + "/.docker/config.json")
+	dockerAuth, err := os.ReadFile(usr.HomeDir + "/.docker/config.json")
 	if err != nil {
 		// we'll just try accessing the public access docker hubs/quay
 		AuthInfo.Store("quay", map[string]string{"registryURL": "", "username": "", "password": ""})

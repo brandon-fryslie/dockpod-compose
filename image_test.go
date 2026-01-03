@@ -2,7 +2,7 @@ package meli
 
 import (
 	"context"
-	"io/ioutil"
+	"io"
 	"strings"
 	"testing"
 )
@@ -12,7 +12,7 @@ func TestPullDockerImage(t *testing.T) {
 		dc          *DockerContainer
 		expectedErr error
 	}{
-		{&DockerContainer{ComposeService: ComposeService{Image: "busybox"}, LogMedium: ioutil.Discard}, nil},
+		{&DockerContainer{ComposeService: ComposeService{Image: "busybox"}, LogMedium: io.Discard}, nil},
 	}
 	var ctx = context.Background()
 	cli := &mockDockerClient{}
@@ -36,7 +36,7 @@ func TestBuildDockerImage(t *testing.T) {
 				DockerComposeFile: "docker-compose.yml",
 				ComposeService: ComposeService{
 					Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
-				LogMedium: ioutil.Discard},
+				LogMedium: io.Discard},
 			"meli_myservicename",
 			nil},
 		{
@@ -45,7 +45,7 @@ func TestBuildDockerImage(t *testing.T) {
 				DockerComposeFile: "docker-compose.yml",
 				ComposeService: ComposeService{
 					Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
-				LogMedium: ioutil.Discard,
+				LogMedium: io.Discard,
 				Rebuild:   true,
 			},
 			"meli_myservicename",
@@ -59,7 +59,7 @@ func TestBuildDockerImage(t *testing.T) {
 					Build: Buildstruct{
 						Dockerfile: "nestedDockerfile",
 						Context:    "nestedDir/level1/level2/"}},
-				LogMedium: ioutil.Discard,
+				LogMedium: io.Discard,
 				Rebuild:   true,
 			},
 			"meli_myservicename",
@@ -83,7 +83,7 @@ func TestBuildDockerImage(t *testing.T) {
 func BenchmarkPullDockerImage(b *testing.B) {
 	var ctx = context.Background()
 	cli := &mockDockerClient{}
-	dc := &DockerContainer{ComposeService: ComposeService{Image: "busybox"}, LogMedium: ioutil.Discard}
+	dc := &DockerContainer{ComposeService: ComposeService{Image: "busybox"}, LogMedium: io.Discard}
 	LoadAuth()
 	for n := 0; n < b.N; n++ {
 		_ = PullDockerImage(ctx, cli, dc)
@@ -98,7 +98,7 @@ func BenchmarkBuildDockerImage(b *testing.B) {
 		DockerComposeFile: "docker-compose.yml",
 		ComposeService: ComposeService{
 			Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
-		LogMedium: ioutil.Discard,
+		LogMedium: io.Discard,
 		Rebuild:   true,
 	}
 	LoadAuth()
