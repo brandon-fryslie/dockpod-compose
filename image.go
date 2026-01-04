@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,7 @@ func PullDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) er
 		fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", imgProg.Status, imgProg.Progress)
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Println(" :unable to log output for image", imageName, err)
+		slog.Warn("unable to log output for image", "image", imageName, "error", err)
 	}
 
 	imagePullResp.Close()
@@ -239,7 +240,7 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 			imgProg.Stream)
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Println(" :unable to log output for image", imageName, err)
+		slog.Warn("unable to log output for image", "image", imageName, "error", err)
 	}
 
 	imageBuildResponse.Body.Close()

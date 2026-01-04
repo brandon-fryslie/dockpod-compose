@@ -44,6 +44,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,7 +75,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 		All:     true,
 		Filters: filterArgs})
 	if err != nil {
-		fmt.Println(" :unable to list containers")
+		slog.Warn("unable to list containers", "error", err)
 	}
 	if len(containers) > 0 {
 		if !dc.Rebuild {
@@ -83,7 +84,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 		}
 		shadowErr := cli.ContainerRemove(ctx, containers[0].ID, container.RemoveOptions{Force: true})
 		if err != nil {
-			fmt.Println(shadowErr, " :unable to remove existing container, ", containers[0].ID)
+			slog.Warn("unable to remove existing container", "container_id", containers[0].ID, "error", shadowErr)
 		}
 	}
 
@@ -106,7 +107,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 			myPortBinding := nat.PortBinding{HostPort: hostport}
 			port, shadowErr := nat.NewPort("tcp", containerport)
 			if shadowErr != nil {
-				fmt.Println(shadowErr, " :unable to create a nat.Port")
+				slog.Warn("unable to create a nat.Port", "error", shadowErr)
 			}
 			portsMap[port] = emptyStruct{}
 			portBindingMap[port] = []nat.PortBinding{myPortBinding}
@@ -253,7 +254,7 @@ func ContainerLogs(ctx context.Context, cli APIclient, dc *DockerContainer) erro
 		fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", scanner.Text())
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Println(" :unable to log output for container", dc.ContainerID, err)
+		slog.Warn("unable to log output for container", "container_id", dc.ContainerID, "error", err)
 	}
 
 	containerLogResp.Close()

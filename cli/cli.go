@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"runtime"
 	"runtime/pprof"
@@ -34,7 +35,7 @@ import (
 var version string
 
 // Cli parses input from stdin
-func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile string, cpuprofile, memprofile string) {
+func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile, logLevel, logFormat string, cpuprofile, memprofile string) {
 	// TODO; use a more sensible cli lib.
 	var up bool
 	var d bool
@@ -71,6 +72,16 @@ func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile string, cpu
 		"docker-compose.yml",
 		"path to docker-compose.yml file.")
 	flag.StringVar(
+		&logLevel,
+		"log-level",
+		"info",
+		"log level: debug, info, warn, error")
+	flag.StringVar(
+		&logFormat,
+		"log-format",
+		"text",
+		"log format: text, json")
+	flag.StringVar(
 		&cpuprofile,
 		"cpuprofile",
 		"",
@@ -84,7 +95,7 @@ func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile string, cpu
 	flag.Parse()
 
 	if showVersion {
-		return true, followLogs, rebuild, "", cpuprofile, memprofile
+		return true, followLogs, rebuild, "", logLevel, logFormat, cpuprofile, memprofile
 	}
 	if !up {
 		fmt.Println("to use Meli, run: \n\n\t meli -up")
@@ -99,7 +110,39 @@ func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile string, cpu
 		rebuild = true
 	}
 
-	return false, followLogs, rebuild, dockerComposeFile, cpuprofile, memprofile
+	return false, followLogs, rebuild, dockerComposeFile, logLevel, logFormat, cpuprofile, memprofile
+}
+
+// initLogger initializes the structured logger based on CLI flags
+func initLogger(logLevel, logFormat string) {
+	var level slog.Level
+	switch strings.ToLower(logLevel) {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	default:
+		level = slog.LevelInfo
+	}
+
+	var handler slog.Handler
+	opts := &slog.HandlerOptions{Level: level}
+
+	switch strings.ToLower(logFormat) {
+	case "json":
+		handler = slog.NewJSONHandler(os.Stdout, opts)
+	case "text":
+		handler = slog.NewTextHandler(os.Stdout, opts)
+	default:
+		handler = slog.NewTextHandler(os.Stdout, opts)
+	}
+
+	logger := slog.New(handler)
+	slog.SetDefault(logger)
 }
 
 // dockerClientWrapper wraps the Docker client to adapt to our APIclient interface
@@ -154,7 +197,10 @@ func (w *dockerClientWrapper) ContainerRemove(ctx context.Context, containerID s
 }
 
 func main() {
-	showVersion, followLogs, rebuild, dockerComposeFile, cpuprofile, memprofile := Cli()
+	showVersion, followLogs, rebuild, dockerComposeFile, logLevel, logFormat, cpuprofile, memprofile := Cli()
+
+	// Initialize structured logging
+	initLogger(logLevel, logFormat)
 
 	if cpuprofile != "" {
 		f, err := os.Create(cpuprofile)
@@ -174,9 +220,11 @@ func main() {
 		os.Exit(0)
 	}
 
+	slog.Debug("reading docker-compose file", "file", dockerComposeFile)
 	data, err := os.ReadFile(dockerComposeFile)
 	if err != nil {
 		e := fmt.Errorf("unable to read docker-compose file: %w", err)
+		slog.Error("failed to read docker-compose file", "error", e, "file", dockerComposeFile)
 		log.Fatalf("%+v", e)
 	}
 
@@ -184,13 +232,16 @@ func main() {
 	err = yaml.Unmarshal([]byte(data), &dockerCyaml)
 	if err != nil {
 		e := fmt.Errorf("unable to unmarshal docker-compose file contents: %w", err)
+		slog.Error("failed to parse docker-compose file", "error", e, "file", dockerComposeFile)
 		log.Fatalf("%+v", e)
 	}
 
 	ctx := context.Background()
+	slog.Debug("initializing docker client")
 	dockerCli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		e := fmt.Errorf("unable to intialize docker client: %w", err)
+		slog.Error("failed to initialize docker client", "error", e)
 		log.Fatalf("%+v", e)
 	}
 	defer dockerCli.Close()
@@ -201,28 +252,38 @@ func main() {
 	currentDir, err := os.Getwd()
 	if err != nil {
 		e := fmt.Errorf("unable to get the current working directory: %w", err)
+		slog.Error("failed to get current directory", "error", e)
 		log.Fatalf("%+v", e)
 	}
 	networkName := "meli_network_" + getCwdName(currentDir)
+	slog.Info("creating network", "network", networkName)
 	networkID, err := meli.GetNetwork(ctx, networkName, cli)
 	if err != nil {
+		slog.Error("failed to create network", "error", err, "network", networkName)
 		log.Fatalf("%+v", err)
 	}
+	slog.Debug("network ready", "network_id", networkID)
 	meli.LoadAuth()
 
 	// Create top level volumes, if any
 	if len(dockerCyaml.Volumes) > 0 {
+		slog.Info("creating volumes", "count", len(dockerCyaml.Volumes))
 		for k := range dockerCyaml.Volumes {
+			volumeName := "meli_" + k
 			// TODO we need to synchronise here else we'll get a race
 			// but I think we can get away for now because:
 			// 1. there are on average a lot more containers in a compose file
 			// than volumes, so the sync in the for loop for containers is enough
 			// 2. since we intend to stream logs as containers run(see; issues/24);
 			// then meli will be up long enough for the volume creation goroutines to have finished.
-			go meli.CreateDockerVolume(ctx, cli, "meli_"+k, "local", os.Stdout)
+			go func(name string) {
+				slog.Debug("creating volume", "volume", name)
+				meli.CreateDockerVolume(ctx, cli, name, "local", os.Stdout)
+			}(volumeName)
 		}
 	}
 
+	slog.Info("starting services", "count", len(dockerCyaml.Services))
 	var eg errgroup.Group
 	for k, v := range dockerCyaml.Services {
 		// use dotted filepath. make it also work for windows
@@ -249,8 +310,10 @@ func main() {
 	}
 	err = eg.Wait()
 	if err != nil {
+		slog.Error("failed to start services", "error", err)
 		log.Fatalf("\n\t %+v", err)
 	}
+	slog.Info("all services started successfully")
 
 	if memprofile != "" {
 		f, err := os.Create(memprofile)
@@ -276,31 +339,49 @@ func startComposeServices(ctx context.Context, cli meli.APIclient, dc *meli.Dock
 		5. Stream container logs
 	*/
 
+	slog.Debug("processing service", "service", dc.ServiceName)
+
 	if len(dc.ComposeService.Image) > 0 {
+		slog.Info("pulling image", "service", dc.ServiceName, "image", dc.ComposeService.Image)
 		err := meli.PullDockerImage(ctx, cli, dc)
 		if err != nil {
+			slog.Error("failed to pull image", "service", dc.ServiceName, "image", dc.ComposeService.Image, "error", err)
 			return err
 		}
 	}
-	alreadyCreated, _, err := meli.CreateContainer(ctx, cli, dc)
+	alreadyCreated, containerID, err := meli.CreateContainer(ctx, cli, dc)
 	if err != nil {
+		slog.Error("failed to create container", "service", dc.ServiceName, "error", err)
 		return err
+	}
+	if alreadyCreated {
+		slog.Info("reusing existing container", "service", dc.ServiceName, "container_id", containerID)
+	} else {
+		slog.Info("created container", "service", dc.ServiceName, "container_id", containerID)
 	}
 
 	if !alreadyCreated {
+		slog.Debug("connecting container to network", "service", dc.ServiceName, "network", dc.NetworkName)
 		err = meli.ConnectNetwork(ctx, cli, dc)
 		if err != nil {
+			slog.Error("failed to connect to network", "service", dc.ServiceName, "error", err)
 			return err
 		}
 	}
 
+	slog.Info("starting container", "service", dc.ServiceName, "container_id", dc.ContainerID)
 	err = meli.ContainerStart(ctx, cli, dc)
 	if err != nil {
+		slog.Error("failed to start container", "service", dc.ServiceName, "error", err)
 		return err
 	}
 
+	if dc.FollowLogs {
+		slog.Debug("streaming container logs", "service", dc.ServiceName)
+	}
 	err = meli.ContainerLogs(ctx, cli, dc)
 	if err != nil {
+		slog.Error("failed to get container logs", "service", dc.ServiceName, "error", err)
 		return err
 	}
 
