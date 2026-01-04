@@ -7,15 +7,20 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"runtime"
 	"runtime/pprof"
 	"strings"
 
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
 	"github.com/komuw/meli"
-	"github.com/pkg/errors"
 	yaml "gopkg.in/yaml.v3"
 
 	"golang.org/x/sync/errgroup"
@@ -97,17 +102,68 @@ func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile string, cpu
 	return false, followLogs, rebuild, dockerComposeFile, cpuprofile, memprofile
 }
 
+// dockerClientWrapper wraps the Docker client to adapt to our APIclient interface
+// The new Docker SDK's ContainerCreate takes an extra platform parameter that we don't use
+type dockerClientWrapper struct {
+	cli *client.Client
+}
+
+func (w *dockerClientWrapper) ImagePull(ctx context.Context, ref string, options image.PullOptions) (io.ReadCloser, error) {
+	return w.cli.ImagePull(ctx, ref, options)
+}
+
+func (w *dockerClientWrapper) ImageBuild(ctx context.Context, buildContext io.Reader, options types.ImageBuildOptions) (types.ImageBuildResponse, error) {
+	return w.cli.ImageBuild(ctx, buildContext, options)
+}
+
+func (w *dockerClientWrapper) ContainerCreate(ctx context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, containerName string) (container.CreateResponse, error) {
+	// The new Docker SDK requires a platform parameter (nil for default)
+	return w.cli.ContainerCreate(ctx, config, hostConfig, networkingConfig, nil, containerName)
+}
+
+func (w *dockerClientWrapper) ContainerStart(ctx context.Context, containerID string, options container.StartOptions) error {
+	return w.cli.ContainerStart(ctx, containerID, options)
+}
+
+func (w *dockerClientWrapper) ContainerLogs(ctx context.Context, containerName string, options container.LogsOptions) (io.ReadCloser, error) {
+	return w.cli.ContainerLogs(ctx, containerName, options)
+}
+
+func (w *dockerClientWrapper) NetworkList(ctx context.Context, options network.ListOptions) ([]network.Summary, error) {
+	return w.cli.NetworkList(ctx, options)
+}
+
+func (w *dockerClientWrapper) NetworkCreate(ctx context.Context, name string, options network.CreateOptions) (network.CreateResponse, error) {
+	return w.cli.NetworkCreate(ctx, name, options)
+}
+
+func (w *dockerClientWrapper) NetworkConnect(ctx context.Context, networkID, containerID string, config *network.EndpointSettings) error {
+	return w.cli.NetworkConnect(ctx, networkID, containerID, config)
+}
+
+func (w *dockerClientWrapper) VolumeCreate(ctx context.Context, options volume.CreateOptions) (volume.Volume, error) {
+	return w.cli.VolumeCreate(ctx, options)
+}
+
+func (w *dockerClientWrapper) ContainerList(ctx context.Context, options container.ListOptions) ([]types.Container, error) {
+	return w.cli.ContainerList(ctx, options)
+}
+
+func (w *dockerClientWrapper) ContainerRemove(ctx context.Context, containerID string, options container.RemoveOptions) error {
+	return w.cli.ContainerRemove(ctx, containerID, options)
+}
+
 func main() {
 	showVersion, followLogs, rebuild, dockerComposeFile, cpuprofile, memprofile := Cli()
 
 	if cpuprofile != "" {
 		f, err := os.Create(cpuprofile)
 		if err != nil {
-			e := errors.Wrap(err, "could not create CPU profile")
+			e := fmt.Errorf("could not create CPU profile: %w", err)
 			log.Fatalf("%+v", e)
 		}
 		if err := pprof.StartCPUProfile(f); err != nil {
-			e := errors.Wrap(err, "could not start CPU profile")
+			e := fmt.Errorf("could not start CPU profile: %w", err)
 			log.Fatalf("%+v", e)
 		}
 		defer pprof.StopCPUProfile()
@@ -120,27 +176,31 @@ func main() {
 
 	data, err := os.ReadFile(dockerComposeFile)
 	if err != nil {
-		e := errors.Wrap(err, "unable to read docker-compose file")
+		e := fmt.Errorf("unable to read docker-compose file: %w", err)
 		log.Fatalf("%+v", e)
 	}
 
 	var dockerCyaml meli.DockerComposeConfig
 	err = yaml.Unmarshal([]byte(data), &dockerCyaml)
 	if err != nil {
-		e := errors.Wrap(err, "unable to unmarshal docker-compose file contents")
+		e := fmt.Errorf("unable to unmarshal docker-compose file contents: %w", err)
 		log.Fatalf("%+v", e)
 	}
 
 	ctx := context.Background()
-	cli, err := client.NewClientWithOpts(client.FromEnv)
+	dockerCli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
-		e := errors.Wrap(err, "unable to intialize docker client")
+		e := fmt.Errorf("unable to intialize docker client: %w", err)
 		log.Fatalf("%+v", e)
 	}
-	defer cli.Close()
+	defer dockerCli.Close()
+
+	// Wrap the Docker client to adapt to our APIclient interface
+	cli := &dockerClientWrapper{cli: dockerCli}
+
 	curentDir, err := os.Getwd()
 	if err != nil {
-		e := errors.Wrap(err, "unable to get the current working directory")
+		e := fmt.Errorf("unable to get the current working directory: %w", err)
 		log.Fatalf("%+v", e)
 	}
 	networkName := "meli_network_" + getCwdName(curentDir)
@@ -195,19 +255,19 @@ func main() {
 	if memprofile != "" {
 		f, err := os.Create(memprofile)
 		if err != nil {
-			e := errors.Wrap(err, "could not create memory profile")
+			e := fmt.Errorf("could not create memory profile: %w", err)
 			log.Fatalf("%+v", e)
 		}
 		runtime.GC() // get up-to-date statistics
 		if err := pprof.WriteHeapProfile(f); err != nil {
-			e := errors.Wrap(err, "could not write memory profile")
+			e := fmt.Errorf("could not write memory profile: %w", err)
 			log.Fatalf("%+v", e)
 		}
 		f.Close()
 	}
 }
 
-func startComposeServices(ctx context.Context, cli *client.Client, dc *meli.DockerContainer) error {
+func startComposeServices(ctx context.Context, cli meli.APIclient, dc *meli.DockerContainer) error {
 	/*
 		1. Pull Image
 		2. Create a container

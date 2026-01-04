@@ -48,12 +48,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/strslice"
 	"github.com/docker/go-connections/nat"
-	"github.com/pkg/errors"
 )
 
 // CreateContainer creates a docker container
@@ -70,12 +68,11 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 	// reuse container if already running
 	// only reuse containers if we aren't rebuilding
 	meliService := labelsMap["meli_service"]
-	filters := filters.NewArgs()
-	filters.Add("label", fmt.Sprintf("meli_service=%s", meliService))
-	containers, err := cli.ContainerList(ctx, types.ContainerListOptions{
-		Quiet:   true,
+	filterArgs := filters.NewArgs()
+	filterArgs.Add("label", fmt.Sprintf("meli_service=%s", meliService))
+	containers, err := cli.ContainerList(ctx, container.ListOptions{
 		All:     true,
-		Filters: filters})
+		Filters: filterArgs})
 	if err != nil {
 		fmt.Println(" :unable to list containers")
 	}
@@ -84,7 +81,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 			dc.UpdateContainerID(containers[0].ID)
 			return true, containers[0].ID, nil
 		}
-		shadowErr := cli.ContainerRemove(ctx, containers[0].ID, types.ContainerRemoveOptions{Force: true})
+		shadowErr := cli.ContainerRemove(ctx, containers[0].ID, container.RemoveOptions{Force: true})
 		if err != nil {
 			fmt.Println(shadowErr, " :unable to remove existing container, ", containers[0].ID)
 		}
@@ -127,9 +124,9 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 		// You cannot set MaximumRetryCount for the following restart policies;
 		// always, no, unless-stopped
 		if dc.ComposeService.Restart == "on-failure" {
-			restartPolicy = container.RestartPolicy{Name: dc.ComposeService.Restart, MaximumRetryCount: 3}
+			restartPolicy = container.RestartPolicy{Name: container.RestartPolicyMode(dc.ComposeService.Restart), MaximumRetryCount: 3}
 		} else {
-			restartPolicy = container.RestartPolicy{Name: dc.ComposeService.Restart}
+			restartPolicy = container.RestartPolicy{Name: container.RestartPolicyMode(dc.ComposeService.Restart)}
 		}
 
 	}
@@ -138,7 +135,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 	if dc.ComposeService.Build != (Buildstruct{}) {
 		imageName, shadowErr := BuildDockerImage(ctx, cli, dc)
 		if shadowErr != nil {
-			return false, "", errors.Wrapf(shadowErr, "unable to build image for service %v", dc.ServiceName)
+			return false, "", fmt.Errorf("unable to build image for service %v: %w", dc.ServiceName, shadowErr)
 		}
 		// done this way so that we can manipulate the value of the
 		// imageName inside this scope
@@ -168,7 +165,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 			dotEnvFile := filepath.Join(dirWithComposeFile, v)
 			f, shadowErr := os.Open(dotEnvFile)
 			if shadowErr != nil {
-				return false, "", errors.Wrapf(shadowErr, "unable to open env file %v", dotEnvFile)
+				return false, "", fmt.Errorf("unable to open env file %v: %w", dotEnvFile, shadowErr)
 			}
 			// TODO: replace env with a []string since ComposeService.Environment is a []string
 			env := parsedotenv(f)
@@ -214,7 +211,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 		nil,
 		dc.ServiceName)
 	if err != nil {
-		return false, "", errors.Wrapf(err, "unable to create container for service %v", dc.ServiceName)
+		return false, "", fmt.Errorf("unable to create container for service %v: %w", dc.ServiceName, err)
 	}
 
 	dc.UpdateContainerID(containerCreateResp.ID)
@@ -226,9 +223,9 @@ func ContainerStart(ctx context.Context, cli APIclient, dc *DockerContainer) err
 	err := cli.ContainerStart(
 		ctx,
 		dc.ContainerID,
-		types.ContainerStartOptions{})
+		container.StartOptions{})
 	if err != nil {
-		return errors.Wrapf(err, "unable to start container %v of service %v", dc.ContainerID, dc.ServiceName)
+		return fmt.Errorf("unable to start container %v of service %v: %w", dc.ContainerID, dc.ServiceName, err)
 
 	}
 	return nil
@@ -239,7 +236,7 @@ func ContainerLogs(ctx context.Context, cli APIclient, dc *DockerContainer) erro
 	containerLogResp, err := cli.ContainerLogs(
 		ctx,
 		dc.ContainerID,
-		types.ContainerLogsOptions{
+		container.LogsOptions{
 			ShowStdout: true,
 			ShowStderr: true,
 			Timestamps: true,
@@ -248,7 +245,7 @@ func ContainerLogs(ctx context.Context, cli APIclient, dc *DockerContainer) erro
 			Tail:       "all"})
 
 	if err != nil {
-		return errors.Wrapf(err, "unable to get logs for container %v of service %v", dc.ContainerID, dc.ServiceName)
+		return fmt.Errorf("unable to get logs for container %v of service %v: %w", dc.ContainerID, dc.ServiceName, err)
 	}
 
 	scanner := bufio.NewScanner(containerLogResp)
