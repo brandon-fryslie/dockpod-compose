@@ -35,7 +35,7 @@ func TestBuildDockerImage(t *testing.T) {
 				ServiceName:       "myservicename",
 				DockerComposeFile: "docker-compose.yml",
 				ComposeService: ComposeService{
-					Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
+					Build: BuildConfig{Dockerfile: "testdata/Dockerfile"}},
 				LogMedium: io.Discard},
 			"meli_myservicename",
 			nil},
@@ -44,7 +44,7 @@ func TestBuildDockerImage(t *testing.T) {
 				ServiceName:       "myservicename",
 				DockerComposeFile: "docker-compose.yml",
 				ComposeService: ComposeService{
-					Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
+					Build: BuildConfig{Dockerfile: "testdata/Dockerfile"}},
 				LogMedium: io.Discard,
 				Rebuild:   true,
 			},
@@ -56,7 +56,7 @@ func TestBuildDockerImage(t *testing.T) {
 				ServiceName:       "myservicename",
 				DockerComposeFile: "testdata/docker-compose.yml",
 				ComposeService: ComposeService{
-					Build: Buildstruct{
+					Build: BuildConfig{
 						Dockerfile: "nestedDockerfile",
 						Context:    "nestedDir/level1/level2/"}},
 				LogMedium: io.Discard,
@@ -97,7 +97,7 @@ func BenchmarkBuildDockerImage(b *testing.B) {
 		ServiceName:       "myservicename",
 		DockerComposeFile: "docker-compose.yml",
 		ComposeService: ComposeService{
-			Build: Buildstruct{Dockerfile: "testdata/Dockerfile"}},
+			Build: BuildConfig{Dockerfile: "testdata/Dockerfile"}},
 		LogMedium: io.Discard,
 		Rebuild:   true,
 	}

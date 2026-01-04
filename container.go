@@ -132,7 +132,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 	}
 	// 5. build image
 	imageNamePtr := &dc.ComposeService.Image
-	if dc.ComposeService.Build != (Buildstruct{}) {
+	if dc.ComposeService.Build != (BuildConfig{}) {
 		imageName, shadowErr := BuildDockerImage(ctx, cli, dc)
 		if shadowErr != nil {
 			return false, "", fmt.Errorf("unable to build image for service %v: %w", dc.ServiceName, shadowErr)

@@ -14,8 +14,8 @@ import (
 
 type emptyStruct struct{}
 
-// Buildstruct represents a docker-compose' build section
-type Buildstruct struct {
+// BuildConfig represents a docker-compose' build section
+type BuildConfig struct {
 	// remember to use caps so that they can be exported
 	Context    string `yaml:"context,omitempty"`
 	Dockerfile string `yaml:"dockerfile,omitempty"`
@@ -29,7 +29,7 @@ type ComposeService struct {
 	Environment []string    `yaml:"environment,omitempty"`
 	Command     string      `yaml:"command,flow,omitempty"`
 	Restart     string      `yaml:"restart,omitempty"`
-	Build       Buildstruct `yaml:"build,omitempty"`
+	Build       BuildConfig `yaml:"build,omitempty"`
 	Volumes     []string    `yaml:"volumes,omitempty"`
 	Links       []string    `yaml:"links,omitempty"`
 	EnvFile     []string    `yaml:"env_file,omitempty"`
@@ -52,7 +52,7 @@ type DockerContainer struct {
 	DockerComposeFile string
 	ContainerID       string // this assumes that there can only be one container per docker-compose service
 	LogMedium         io.Writer
-	CurentDir         string
+	CurrentDir        string
 	Rebuild           bool
 	EnvFile           []string
 }

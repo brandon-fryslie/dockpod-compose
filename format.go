@@ -6,25 +6,29 @@ import (
 	"strings"
 )
 
-func formatContainerName(containerName, curentDir string) string {
+const (
+	colonRune  = ':'
+	equalsRune = '='
+	slashRune  = '/'
+)
+
+func formatContainerName(containerName, currentDir string) string {
 	// container names are supposed to be unique
 	// we are using the docker-compose service name as well as current dir as the container name
 	f := func(c rune) bool {
-		return c == 58 // 58 is the ':' character
+		return c == colonRune
 	}
 	formattedContainerName := strings.FieldsFunc(containerName, f)[0]
-	contName := "meli_" + formattedContainerName + curentDir
+	contName := "meli_" + formattedContainerName + currentDir
 
 	return contName
 }
 
 func formatLabels(label string) []string {
 	f := func(c rune) bool {
-		if c == 58 {
-			// 58 is the ':' character
+		if c == colonRune {
 			return true
-		} else if c == 61 {
-			//61 is '=' char
+		} else if c == equalsRune {
 			return true
 		}
 		return false
@@ -36,11 +40,9 @@ func formatLabels(label string) []string {
 
 func formatPorts(port string) []string {
 	f := func(c rune) bool {
-		if c == 58 {
-			// 58 is the ':' character
+		if c == colonRune {
 			return true
-		} else if c == 61 {
-			//61 is '=' char
+		} else if c == equalsRune {
 			return true
 		}
 		return false
@@ -52,7 +54,7 @@ func formatPorts(port string) []string {
 
 func formatServiceVolumes(volume, dockerComposeFile string) []string {
 	f := func(c rune) bool {
-		return c == 58 // 58 is the ':' character
+		return c == colonRune
 	}
 	volume = os.ExpandEnv(volume)
 	// TODO: we should trim any whitespace before returning.
@@ -75,7 +77,7 @@ func formatServiceVolumes(volume, dockerComposeFile string) []string {
 
 func formatRegistryAuth(auth string) []string {
 	f := func(c rune) bool {
-		return c == 58 // 58 is the ':' character
+		return c == colonRune
 	}
 	// TODO: we should trim any whitespace before returning.
 	// this will prevent labels like type= web
@@ -85,7 +87,7 @@ func formatRegistryAuth(auth string) []string {
 func formatComposePath(path string) []string {
 	f := func(c rune) bool {
 		// TODO; check if this is cross platform
-		return c == 47 // 47 is the '/' character
+		return c == slashRune
 	}
 	// TODO: we should trim any whitespace before returning.
 	return strings.FieldsFunc(path, f)

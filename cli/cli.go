@@ -198,12 +198,12 @@ func main() {
 	// Wrap the Docker client to adapt to our APIclient interface
 	cli := &dockerClientWrapper{cli: dockerCli}
 
-	curentDir, err := os.Getwd()
+	currentDir, err := os.Getwd()
 	if err != nil {
 		e := fmt.Errorf("unable to get the current working directory: %w", err)
 		log.Fatalf("%+v", e)
 	}
-	networkName := "meli_network_" + getCwdName(curentDir)
+	networkName := "meli_network_" + getCwdName(currentDir)
 	networkID, err := meli.GetNetwork(ctx, networkName, cli)
 	if err != nil {
 		log.Fatalf("%+v", err)
@@ -227,8 +227,8 @@ func main() {
 	for k, v := range dockerCyaml.Services {
 		// use dotted filepath. make it also work for windows
 		r := strings.NewReplacer("/", ".", ":", ".", "\\", ".")
-		dotFormattedrCurentDir := r.Replace(curentDir)
-		v.Labels = append(v.Labels, fmt.Sprintf("meli_service=meli_%s%s", k, dotFormattedrCurentDir))
+		dotFormattedCurrentDir := r.Replace(currentDir)
+		v.Labels = append(v.Labels, fmt.Sprintf("meli_service=meli_%s%s", k, dotFormattedCurrentDir))
 
 		dc := &meli.DockerContainer{
 			ServiceName:       k,
@@ -238,7 +238,7 @@ func main() {
 			FollowLogs:        followLogs,
 			DockerComposeFile: dockerComposeFile,
 			LogMedium:         os.Stdout,
-			CurentDir:         dotFormattedrCurentDir,
+			CurrentDir:        dotFormattedCurrentDir,
 			Rebuild:           rebuild,
 			EnvFile:           v.EnvFile}
 
