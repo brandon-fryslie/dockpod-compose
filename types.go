@@ -33,6 +33,7 @@ type ComposeService struct {
 	Volumes     []string    `yaml:"volumes,omitempty"`
 	Links       []string    `yaml:"links,omitempty"`
 	EnvFile     []string    `yaml:"env_file,omitempty"`
+	DependsOn   []string    `yaml:"depends_on,omitempty"`
 }
 
 // DockerComposeConfig represents a docker-compose file
