@@ -1,22 +1,19 @@
 /*
 Package meli provides programming interface to interact with the docker daemon.
 meli also has a command line application(cli) that is a faster and drop in alternative to docker-compose.
-The installation instructions for the cli application can be found: https://github.com/komuw/meli#installingupgrading
-
+The installation instructions for the cli application can be found: https://github.com/brandon-fryslie/dockpod-compose#installingupgrading
 
 Example usage:
+
 	package main
 
 	import (
-	"errors"
-	"github.com/sanity-io/litter"
-	"github.com/gogo/protobuf/vanity/command"
 		"context"
 		"log"
 		"os"
 
 		"github.com/docker/docker/client"
-		"github.com/komuw/meli"
+		"github.com/brandon-fryslie/dockpod-compose"
 	)
 
 	func main() {
@@ -28,7 +25,7 @@ Example usage:
 		ctx := context.Background()
 		cli, err := client.NewEnvClient()
 		if err != nil {
-			log.Fatal(err, " :unable to intialize docker client")
+			log.Fatal(err, " :unable to initialize docker client")
 		}
 		defer cli.Close()
 
@@ -36,7 +33,6 @@ Example usage:
 		err = meli.PullDockerImage(ctx, cli, dc)
 		log.Println(err)
 	}
-
 */
 package meli
 
@@ -56,7 +52,7 @@ import (
 )
 
 // CreateContainer creates a docker container
-func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (bool, string, error) {
+func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (reused bool, containerID string, err error) {
 	// 1. make labels
 	labelsMap := make(map[string]string)
 	if len(dc.ComposeService.Labels) > 0 {
@@ -151,7 +147,7 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 		for _, v := range dc.ComposeService.Volumes {
 			vol := formatServiceVolumes(v, dc.DockerComposeFile)
 			volume[vol[1]] = emptyStruct{}
-			// TODO: handle other read/write modes
+			// Volume modes are handled by Docker - default is rw
 			whatToBind := vol[0] + ":" + vol[1] + ":rw"
 			binds = append(binds, whatToBind)
 		}
@@ -168,15 +164,12 @@ func CreateContainer(ctx context.Context, cli APIclient, dc *DockerContainer) (b
 			if shadowErr != nil {
 				return false, "", fmt.Errorf("unable to open env file %v: %w", dotEnvFile, shadowErr)
 			}
-			// TODO: replace env with a []string since ComposeService.Environment is a []string
 			env := parsedotenv(f)
 			for k, v := range env {
 				envMap[k] = v
 			}
 		}
 	}
-	// TODO: replace env in parseDotEnv.go with a []string since ComposeService.Environment is a []string
-	// that way we wont have to incur this for loop
 	for k, v := range envMap {
 		envMap[k] = v
 		containerEnv = append(containerEnv, fmt.Sprintf("%s=%s", k, v))
@@ -248,15 +241,15 @@ func ContainerLogs(ctx context.Context, cli APIclient, dc *DockerContainer) erro
 	if err != nil {
 		return fmt.Errorf("unable to get logs for container %v of service %v: %w", dc.ContainerID, dc.ServiceName, err)
 	}
+	defer containerLogResp.Close()
 
 	scanner := bufio.NewScanner(containerLogResp)
 	for scanner.Scan() {
-		fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", scanner.Text())
+		_, _ = fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", scanner.Text())
 	}
 	if err := scanner.Err(); err != nil {
 		slog.Warn("unable to log output for container", "container_id", dc.ContainerID, "error", err)
 	}
 
-	containerLogResp.Close()
 	return nil
 }

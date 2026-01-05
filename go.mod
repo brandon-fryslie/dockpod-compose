@@ -1,4 +1,4 @@
-module github.com/komuw/meli
+module github.com/brandon-fryslie/dockpod-compose
 
 go 1.23
 

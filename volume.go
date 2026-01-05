@@ -18,7 +18,7 @@ func CreateDockerVolume(ctx context.Context, cli APIclient, name, driver string,
 	if err != nil {
 		return "", fmt.Errorf("unable to create docker volume %v: %w", name, err)
 	}
-	fmt.Fprintf(dst, "\ndocker volume: %s created successfully.\n", vol.Name)
+	_, _ = fmt.Fprintf(dst, "\ndocker volume: %s created successfully.\n", vol.Name)
 
 	return vol.Name, nil
 }

@@ -15,9 +15,9 @@ func GetNetwork(ctx context.Context, networkName string, cli APIclient) (string,
 		return "", fmt.Errorf("unable to list docker networks: %w", err)
 
 	}
-	for _, v := range netList {
-		if v.Name == networkName {
-			return v.ID, nil
+	for i := range netList {
+		if netList[i].Name == networkName {
+			return netList[i].ID, nil
 		}
 	}
 
@@ -31,7 +31,7 @@ func GetNetwork(ctx context.Context, networkName string, cli APIclient) (string,
 	networkCreateResponse, err := cli.NetworkCreate(
 		ctx,
 		networkName,
-		typeNetworkCreate)
+		&typeNetworkCreate)
 	if err != nil {
 		return "", fmt.Errorf("unable to create docker network %v: %w", networkName, err)
 	}

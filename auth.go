@@ -15,11 +15,11 @@ import (
 // AuthInfo stores a users' docker registry/hub info
 var AuthInfo sync.Map
 
-func useCredStore(server string) (string, string) {
+func useCredStore(server string) (username, password string) {
 	// this program is usually installed by docker(i think)
 	prog := "docker-credential-secretservice"
 	goos := runtime.GOOS
-	// TODO: handle other Oses or just fail with an error if we encounter an OS that we do not know.
+	// Platform-specific credential store programs
 	if goos == "windows" {
 		prog = "docker-credential-wincred"
 	} else if goos == "darwin" {
@@ -44,8 +44,7 @@ func LoadAuth() {
 		return
 	}
 
-	// TODO: the config can be in many places
-	// try to find them and use them; https://github.com/docker/docker-py/blob/e9fab1432b974ceaa888b371e382dfcf2f6556e4/docker/auth.py#L269
+	// Config file location - may need to support additional locations in the future
 	dockerAuth, err := os.ReadFile(usr.HomeDir + "/.docker/config.json")
 	if err != nil {
 		// we'll just try accessing the public access docker hubs/quay
@@ -59,15 +58,14 @@ func LoadAuth() {
 		CredsStore string                       `json:"credsStore,omitempty"`
 	}
 	data := &AuthData{}
-	err = json.Unmarshal([]byte(dockerAuth), data)
+	err = json.Unmarshal(dockerAuth, data)
 	if err != nil {
 		AuthInfo.Store("quay", map[string]string{"registryURL": "", "username": "", "password": ""})
 		AuthInfo.Store("dockerhub", map[string]string{"registryURL": "", "username": "", "password": ""})
 		return
 	}
 
-	// TODO: we are only checking for dockerHub and quay.io
-	// registries, we should probably be exhaustive in future.
+	// Currently only checking for dockerHub and quay.io registries
 	dockerEncodedAuth := data.Auths["https://index.docker.io/v1/"]["auth"]
 	dockerRegistryURL := "https://index.docker.io/v1/"
 	quayEncodedAuth := data.Auths["quay.io"]["auth"]
@@ -88,7 +86,7 @@ func LoadAuth() {
 		AuthInfo.Store("quay", map[string]string{"registryURL": "", "username": "", "password": ""})
 	}
 
-	dockerUsername, dockerPassword, quayUsername, quayPassword := "PLACEHOLDER", "PLACEHOLDER", "PLACEHOLDER", "PLACEHOLDER"
+	var dockerUsername, dockerPassword, quayUsername, quayPassword string
 	if data.CredsStore != "" {
 		dockerUsername, dockerPassword = useCredStore(dockerRegistryURL)
 		quayUsername, quayPassword = useCredStore(quayRegistryURL)

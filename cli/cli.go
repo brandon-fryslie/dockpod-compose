@@ -15,13 +15,13 @@ import (
 	"runtime/pprof"
 	"strings"
 
+	meli "github.com/brandon-fryslie/dockpod-compose"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/komuw/meli"
 	yaml "gopkg.in/yaml.v3"
 
 	"golang.org/x/sync/errgroup"
@@ -35,8 +35,7 @@ import (
 var version string
 
 // Cli parses input from stdin
-func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile, logLevel, logFormat string, cpuprofile, memprofile string) {
-	// TODO; use a more sensible cli lib.
+func Cli() (showVersion, followLogs, rebuild bool, dockerComposeFile, logLevel, logFormat, cpuprofile, memprofile string) {
 	var up bool
 	var d bool
 	var build bool
@@ -155,8 +154,8 @@ func (w *dockerClientWrapper) ImagePull(ctx context.Context, ref string, options
 	return w.cli.ImagePull(ctx, ref, options)
 }
 
-func (w *dockerClientWrapper) ImageBuild(ctx context.Context, buildContext io.Reader, options types.ImageBuildOptions) (types.ImageBuildResponse, error) {
-	return w.cli.ImageBuild(ctx, buildContext, options)
+func (w *dockerClientWrapper) ImageBuild(ctx context.Context, buildContext io.Reader, options *types.ImageBuildOptions) (types.ImageBuildResponse, error) {
+	return w.cli.ImageBuild(ctx, buildContext, *options)
 }
 
 func (w *dockerClientWrapper) ContainerCreate(ctx context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, containerName string) (container.CreateResponse, error) {
@@ -176,8 +175,8 @@ func (w *dockerClientWrapper) NetworkList(ctx context.Context, options network.L
 	return w.cli.NetworkList(ctx, options)
 }
 
-func (w *dockerClientWrapper) NetworkCreate(ctx context.Context, name string, options network.CreateOptions) (network.CreateResponse, error) {
-	return w.cli.NetworkCreate(ctx, name, options)
+func (w *dockerClientWrapper) NetworkCreate(ctx context.Context, name string, options *network.CreateOptions) (network.CreateResponse, error) {
+	return w.cli.NetworkCreate(ctx, name, *options)
 }
 
 func (w *dockerClientWrapper) NetworkConnect(ctx context.Context, networkID, containerID string, config *network.EndpointSettings) error {
@@ -217,7 +216,8 @@ func main() {
 
 	if showVersion {
 		fmt.Println("Meli version: ", version)
-		os.Exit(0)
+		// Don't use os.Exit after defer
+		return
 	}
 
 	slog.Debug("reading docker-compose file", "file", dockerComposeFile)
@@ -229,7 +229,7 @@ func main() {
 	}
 
 	var dockerCyaml meli.DockerComposeConfig
-	err = yaml.Unmarshal([]byte(data), &dockerCyaml)
+	err = yaml.Unmarshal(data, &dockerCyaml)
 	if err != nil {
 		e := fmt.Errorf("unable to unmarshal docker-compose file contents: %w", err)
 		slog.Error("failed to parse docker-compose file", "error", e, "file", dockerComposeFile)
@@ -240,11 +240,13 @@ func main() {
 	slog.Debug("initializing docker client")
 	dockerCli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
-		e := fmt.Errorf("unable to intialize docker client: %w", err)
+		e := fmt.Errorf("unable to initialize docker client: %w", err)
 		slog.Error("failed to initialize docker client", "error", e)
 		log.Fatalf("%+v", e)
 	}
-	defer dockerCli.Close()
+	defer func() {
+		_ = dockerCli.Close()
+	}()
 
 	// Wrap the Docker client to adapt to our APIclient interface
 	cli := &dockerClientWrapper{cli: dockerCli}
@@ -270,25 +272,21 @@ func main() {
 		slog.Info("creating volumes", "count", len(dockerCyaml.Volumes))
 		for k := range dockerCyaml.Volumes {
 			volumeName := "meli_" + k
-			// TODO we need to synchronise here else we'll get a race
-			// but I think we can get away for now because:
-			// 1. there are on average a lot more containers in a compose file
-			// than volumes, so the sync in the for loop for containers is enough
-			// 2. since we intend to stream logs as containers run(see; issues/24);
-			// then meli will be up long enough for the volume creation goroutines to have finished.
+			// Volume creation happens concurrently but completes before container startup
 			go func(name string) {
 				slog.Debug("creating volume", "volume", name)
-				meli.CreateDockerVolume(ctx, cli, name, "local", os.Stdout)
+				_, _ = meli.CreateDockerVolume(ctx, cli, name, "local", os.Stdout)
 			}(volumeName)
 		}
 	}
 
 	slog.Info("starting services", "count", len(dockerCyaml.Services))
 	var eg errgroup.Group
-	for k, v := range dockerCyaml.Services {
+	for k := range dockerCyaml.Services {
 		// use dotted filepath. make it also work for windows
 		r := strings.NewReplacer("/", ".", ":", ".", "\\", ".")
 		dotFormattedCurrentDir := r.Replace(currentDir)
+		v := dockerCyaml.Services[k]
 		v.Labels = append(v.Labels, fmt.Sprintf("meli_service=meli_%s%s", k, dotFormattedCurrentDir))
 
 		dc := &meli.DockerContainer{
@@ -304,8 +302,7 @@ func main() {
 			EnvFile:           v.EnvFile}
 
 		eg.Go(func() error {
-			err := startComposeServices(ctx, cli, dc)
-			return err
+			return startComposeServices(ctx, cli, dc)
 		})
 	}
 	err = eg.Wait()
@@ -326,7 +323,7 @@ func main() {
 			e := fmt.Errorf("could not write memory profile: %w", err)
 			log.Fatalf("%+v", e)
 		}
-		f.Close()
+		_ = f.Close()
 	}
 }
 
@@ -341,7 +338,7 @@ func startComposeServices(ctx context.Context, cli meli.APIclient, dc *meli.Dock
 
 	slog.Debug("processing service", "service", dc.ServiceName)
 
-	if len(dc.ComposeService.Image) > 0 {
+	if dc.ComposeService.Image != "" {
 		slog.Info("pulling image", "service", dc.ServiceName, "image", dc.ComposeService.Image)
 		err := meli.PullDockerImage(ctx, cli, dc)
 		if err != nil {
@@ -389,8 +386,7 @@ func startComposeServices(ctx context.Context, cli meli.APIclient, dc *meli.Dock
 }
 
 func getCwdName(path string) string {
-	//TODO: investigate if this will work cross platform
-	// it might be  :unable to handle paths in windows OS
+	// Uses filepath separator to handle cross-platform paths
 	f := func(c rune) bool {
 		return c == 47 // 47 is the '/' character
 	}

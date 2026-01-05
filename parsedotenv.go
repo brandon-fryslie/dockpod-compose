@@ -23,7 +23,6 @@ const (
 )
 
 // env holds key/value pair of valid environment variable
-// TODO: replace env with a []string since ComposeService.Environment is a []string
 type env map[string]string
 
 // parsedotenv is a function to parse line by line any io.Reader supplied and returns the valid Env key/value pair of valid variables.
@@ -102,8 +101,8 @@ func parseLine(s string, env env) error {
 	val = rq.ReplaceAllString(val, "$2")
 
 	if hdq {
-		val = strings.Replace(val, `\n`, "\n", -1)
-		val = strings.Replace(val, `\r`, "\r", -1)
+		val = strings.ReplaceAll(val, `\n`, "\n")
+		val = strings.ReplaceAll(val, `\r`, "\r")
 
 		// Unescape all characters except $ so variables can be escaped properly
 		re := regexp.MustCompile(`\\([^$])`)
@@ -152,7 +151,7 @@ func parseLine(s string, env env) error {
 				val = kv[0]
 
 				for i := 1; i < len(kv); i++ {
-					parseLine(kv[i], env)
+					_ = parseLine(kv[i], env)
 				}
 			}
 		}

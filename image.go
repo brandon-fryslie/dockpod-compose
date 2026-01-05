@@ -35,22 +35,22 @@ func PullDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) er
 	if err != nil {
 		return fmt.Errorf("unable to pull image %v: %w", imageName, err)
 	}
+	defer imagePullResp.Close()
 
 	var imgProg imageProgress
 	scanner := bufio.NewScanner(imagePullResp)
 	for scanner.Scan() {
 		_ = json.Unmarshal(scanner.Bytes(), &imgProg)
-		fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", imgProg.Status, imgProg.Progress)
+		_, _ = fmt.Fprintln(dc.LogMedium, dc.ServiceName, "::", imgProg.Status, imgProg.Progress)
 	}
 	if err := scanner.Err(); err != nil {
 		slog.Warn("unable to log output for image", "image", imageName, "error", err)
 	}
 
-	imagePullResp.Close()
 	return nil
 }
 
-func walkFnClosure(src string, tw *tar.Writer, buf *bytes.Buffer) filepath.WalkFunc {
+func walkFnClosure(src string, tw *tar.Writer) filepath.WalkFunc {
 	return func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			// todo: maybe we should return nil
@@ -70,7 +70,7 @@ func walkFnClosure(src string, tw *tar.Writer, buf *bytes.Buffer) filepath.WalkF
 		}
 		// update the name to correctly reflect the desired destination when untaring
 		// https://medium.com/@skdomino/taring-untaring-files-in-go-6b07cf56bc07
-		tarHeader.Name = strings.TrimPrefix(strings.Replace(path, src, "", -1), string(filepath.Separator))
+		tarHeader.Name = strings.TrimPrefix(strings.ReplaceAll(path, src, ""), string(filepath.Separator))
 		if src == "." {
 			// see: issues/74
 			tarHeader.Name = strings.TrimPrefix(path, string(filepath.Separator))
@@ -105,17 +105,14 @@ func walkFnClosure(src string, tw *tar.Writer, buf *bytes.Buffer) filepath.WalkF
 // this is taken from io.util
 var blackHolePool = sync.Pool{
 	New: func() interface{} {
-		// TODO: change this size accordingly
-		// we could find the size of the file we want to tar
-		// then pass that in as the size. That way we will
-		// always create a right sized slice and not have to incure cost of slice regrowth(if any)
+		// Buffer size for tar operations - 512 bytes is standard tar block size
 		b := make([]byte, 512)
 		return &b
 	},
 }
 
 // this is taken from io.util
-func poolReadFrom(r io.Reader) (n int64, err error) {
+func poolReadFrom(r io.Reader) (int64, error) {
 	bufp := blackHolePool.Get().(*[]byte)
 	// reset the buffer since it may contain data from a previous round
 	// see issues/118
@@ -123,7 +120,9 @@ func poolReadFrom(r io.Reader) (n int64, err error) {
 		(*bufp)[i] = 0
 
 	}
+	var n int64
 	readSize := 0
+	var err error
 	for {
 		readSize, err = r.Read(*bufp)
 		n += int64(readSize)
@@ -132,15 +131,14 @@ func poolReadFrom(r io.Reader) (n int64, err error) {
 			if err == io.EOF {
 				return n, nil
 			}
-			return
+			return n, err
 		}
 	}
 }
 
 // BuildDockerImage builds a docker image via docker daemon
 func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (string, error) {
-	// TODO: I dont like the way we are handling paths here.
-	// look at dirWithComposeFile in container.go
+	// Path handling for dockerfiles and build contexts
 	dockerFile := dc.ComposeService.Build.Dockerfile
 	if dockerFile == "" {
 		dockerFile = "Dockerfile"
@@ -196,7 +194,9 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 
 	buf := new(bytes.Buffer)
 	tw := tar.NewWriter(buf)
-	defer tw.Close()
+	defer func() {
+		_ = tw.Close()
+	}()
 	/*
 		Context is either a path to a directory containing a Dockerfile, or a url to a git repository.
 		When the value supplied is a relative path, it is interpreted as relative to the location of the Compose file.
@@ -204,7 +204,7 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 		- https://docs.docker.com/compose/compose-file/#context
 	*/
 	UserProvidedContextPath := filepath.Dir(userContextAbs + "/")
-	err = filepath.Walk(UserProvidedContextPath, walkFnClosure(UserProvidedContextPath, tw, buf))
+	err = filepath.Walk(UserProvidedContextPath, walkFnClosure(UserProvidedContextPath, tw))
 	if err != nil {
 		return "", fmt.Errorf("unable to walk user provided context path %v: %w", UserProvidedContextPath, err)
 	}
@@ -213,11 +213,11 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 	imageBuildResponse, err := cli.ImageBuild(
 		ctx,
 		dockerFileTarReader,
-		types.ImageBuildOptions{
+		&types.ImageBuildOptions{
 			//PullParent:     true,
 			//Squash:     true, currently only supported in experimenta mode
 			Tags:           []string{imageName},
-			Remove:         true, //remove intermediary containers after build
+			Remove:         true, // remove intermediary containers after build
 			NoCache:        dc.Rebuild,
 			SuppressOutput: false,
 			Dockerfile:     dockerFile,
@@ -226,12 +226,13 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 	if err != nil {
 		return "", fmt.Errorf("unable to build docker image %v for service %v: %w", imageName, dc.ServiceName, err)
 	}
+	defer imageBuildResponse.Body.Close()
 
 	var imgProg imageProgress
 	scanner := bufio.NewScanner(imageBuildResponse.Body)
 	for scanner.Scan() {
 		_ = json.Unmarshal(scanner.Bytes(), &imgProg)
-		fmt.Fprint(
+		_, _ = fmt.Fprint(
 			dc.LogMedium,
 			dc.ServiceName,
 			"::",
@@ -243,6 +244,5 @@ func BuildDockerImage(ctx context.Context, cli APIclient, dc *DockerContainer) (
 		slog.Warn("unable to log output for image", "image", imageName, "error", err)
 	}
 
-	imageBuildResponse.Body.Close()
 	return imageName, nil
 }

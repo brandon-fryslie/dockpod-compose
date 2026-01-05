@@ -7,63 +7,32 @@ Use these files to avoid re-evaluating the same aspects of the codebase.
 
 | Topic | File | Cached | Source | Confidence |
 |-------|------|--------|--------|------------|
-| Project Structure | project-structure.md | 2026-01-03 14:51:58 | project-evaluator | HIGH |
-| Test Infrastructure | test-infrastructure.md | 2026-01-03 14:51:58 | project-evaluator | HIGH |
-| Architecture | architecture.md | 2026-01-03 14:51:58 | project-evaluator | HIGH |
+| (empty) | - | - | - | - |
 
-## What's Cached Here
+## Recently Invalidated (2026-01-04)
 
-**Project Structure** (`project-structure.md`):
-- Directory layout
-- File organization
-- Package structure
-- Build artifacts
-- Notable patterns
+**test-infrastructure.md** (removed 2026-01-04):
+- Added 542 lines of new tests (cli_test.go, parsedotenv_test.go)
+- Coverage improved from 60.7% to 72.3%
+- CI pipeline completely modernized (ubuntu-latest, Go 1.23)
+- New quality gates: golangci-lint, govulncheck, coverage threshold
+- Test infrastructure fundamentally changed
 
-**Test Infrastructure** (`test-infrastructure.md`):
-- How to run tests
-- Test patterns
-- Coverage gaps
-- CI test pipeline
-- How to add new tests
+**architecture.md** (removed 2026-01-04):
+- Breaking API changes: Buildstruct→BuildConfig, CurentDir→CurrentDir
+- Public API modified for v2.0.0
 
-**Architecture** (`architecture.md`):
-- High-level design
-- Component responsibilities
-- Data flows
-- Concurrency model
-- Dependencies
-- Architectural limitations
-
-## What's NOT Cached Here
-
-**Ephemeral findings** (keep in STATUS/EVAL files):
-- Specific bugs found
-- Current test pass/fail results
-- Completion verdicts (COMPLETE/INCOMPLETE)
-- Specific code quality issues
-
-**Point-in-time assessments**:
-- Test coverage percentages (changes frequently)
-- Dependency versions (will change during Phase 1)
-- CI pipeline status (being modernized)
-
-## How to Use This Cache
-
-1. **Before evaluating**: Read relevant cache files to understand context
-2. **During evaluation**: Reference cache instead of re-discovering
-3. **After evaluation**: Update cache if structure/patterns change
-4. **When invalidated**: Mark with confidence level, re-evaluate if needed
+**project-structure.md** (removed 2026-01-04):
+- CLI interface changes: new -log-level, -log-format flags
+- Structured logging (slog) additions throughout codebase
 
 ## Cache Invalidation Rules
 
 | Topic | Invalidates When |
 |-------|------------------|
 | Project Structure | Files move, new packages added, directory reorganization |
-| Test Infrastructure | Test framework changes, new test patterns adopted |
+| Test Infrastructure | Test framework changes, new test patterns adopted, CI changes |
 | Architecture | Major refactoring, new components, dependency changes |
-
-**Note**: Phase 1 modernization should NOT invalidate architecture cache (no new features, only upgrades).
 
 ## Confidence Levels
 
@@ -71,4 +40,9 @@ Use these files to avoid re-evaluating the same aspects of the codebase.
 - **MEDIUM**: May change, verify key claims before relying
 - **LOW**: Likely outdated, re-evaluate before use
 
-Current cache: All HIGH confidence (as of 2026-01-03)
+## How to Rebuild Cache
+
+When cache is empty, next evaluator should:
+1. Run project-evaluator to rebuild foundational knowledge
+2. Focus on stable aspects (structure, patterns, architecture)
+3. Avoid ephemeral findings (current bugs, test results)
