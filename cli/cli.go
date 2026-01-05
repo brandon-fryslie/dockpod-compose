@@ -272,6 +272,17 @@ func main() {
 		log.Fatalf("%+v", e)
 	}
 
+	// Step 6: Build dependency graph and validate (before creating any Docker resources)
+	slog.Debug("building dependency graph", "service_count", len(dockerCyaml.Services))
+	graph, err := meli.NewDependencyGraph(dockerCyaml.Services)
+	if err != nil {
+		slog.Error("failed to build dependency graph", "error", err)
+		log.Fatalf("\n\t %+v", err)
+	}
+
+	tiers := graph.TopologicalSort()
+	slog.Info("starting services in dependency order", "total_services", len(dockerCyaml.Services), "tiers", len(tiers))
+
 	ctx := context.Background()
 	slog.Debug("initializing docker client")
 	dockerCli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
@@ -315,17 +326,6 @@ func main() {
 			}(volumeName)
 		}
 	}
-
-	// Build dependency graph and get service tiers
-	slog.Debug("building dependency graph", "service_count", len(dockerCyaml.Services))
-	graph, err := meli.NewDependencyGraph(dockerCyaml.Services)
-	if err != nil {
-		slog.Error("failed to build dependency graph", "error", err)
-		log.Fatalf("\n\t %+v", err)
-	}
-
-	tiers := graph.TopologicalSort()
-	slog.Info("starting services in dependency order", "total_services", len(dockerCyaml.Services), "tiers", len(tiers))
 
 	// Start services tier by tier
 	for tierNum, tier := range tiers {
