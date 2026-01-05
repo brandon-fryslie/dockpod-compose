@@ -18,3 +18,5 @@ debug.test
 meli.test
 mem.prof
 cpu.prof
+*.out
+.agent_planning
