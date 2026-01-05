@@ -316,36 +316,61 @@ func main() {
 		}
 	}
 
-	slog.Info("starting services", "count", len(dockerCyaml.Services))
-	var eg errgroup.Group
-	for k := range dockerCyaml.Services {
-		// use dotted filepath. make it also work for windows
-		r := strings.NewReplacer("/", ".", ":", ".", "\\", ".")
-		dotFormattedCurrentDir := r.Replace(currentDir)
-		v := dockerCyaml.Services[k]
-		v.Labels = append(v.Labels, fmt.Sprintf("meli_service=meli_%s%s", k, dotFormattedCurrentDir))
-
-		dc := &meli.DockerContainer{
-			ServiceName:       k,
-			ComposeService:    v,
-			NetworkID:         networkID,
-			NetworkName:       networkName,
-			FollowLogs:        followLogs,
-			DockerComposeFile: dockerComposeFile,
-			LogMedium:         os.Stdout,
-			CurrentDir:        dotFormattedCurrentDir,
-			Rebuild:           rebuild,
-			EnvFile:           v.EnvFile}
-
-		eg.Go(func() error {
-			return startComposeServices(ctx, cli, dc)
-		})
-	}
-	err = eg.Wait()
+	// Build dependency graph and get service tiers
+	slog.Debug("building dependency graph", "service_count", len(dockerCyaml.Services))
+	graph, err := meli.NewDependencyGraph(dockerCyaml.Services)
 	if err != nil {
-		slog.Error("failed to start services", "error", err)
+		slog.Error("failed to build dependency graph", "error", err)
 		log.Fatalf("\n\t %+v", err)
 	}
+
+	tiers := graph.TopologicalSort()
+	slog.Info("starting services in dependency order", "total_services", len(dockerCyaml.Services), "tiers", len(tiers))
+
+	// Start services tier by tier
+	for tierNum, tier := range tiers {
+		if len(tier) == 0 {
+			continue
+		}
+
+		slog.Info("starting tier", "tier", tierNum, "services", tier)
+
+		// Start all services in this tier in parallel
+		var eg errgroup.Group
+		for _, serviceName := range tier {
+			// use dotted filepath. make it also work for windows
+			r := strings.NewReplacer("/", ".", ":", ".", "\\", ".")
+			dotFormattedCurrentDir := r.Replace(currentDir)
+			v := dockerCyaml.Services[serviceName]
+			v.Labels = append(v.Labels, fmt.Sprintf("meli_service=meli_%s%s", serviceName, dotFormattedCurrentDir))
+
+			dc := &meli.DockerContainer{
+				ServiceName:       serviceName,
+				ComposeService:    v,
+				NetworkID:         networkID,
+				NetworkName:       networkName,
+				FollowLogs:        followLogs,
+				DockerComposeFile: dockerComposeFile,
+				LogMedium:         os.Stdout,
+				CurrentDir:        dotFormattedCurrentDir,
+				Rebuild:           rebuild,
+				EnvFile:           v.EnvFile}
+
+			eg.Go(func() error {
+				return startComposeServices(ctx, cli, dc)
+			})
+		}
+
+		// Wait for all services in this tier to complete before moving to next tier
+		err = eg.Wait()
+		if err != nil {
+			slog.Error("failed to start services in tier", "tier", tierNum, "error", err)
+			log.Fatalf("\n\t %+v", err)
+		}
+
+		slog.Info("tier completed successfully", "tier", tierNum, "services", tier)
+	}
+
 	slog.Info("all services started successfully")
 
 	if memprofile != "" {
