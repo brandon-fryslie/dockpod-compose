@@ -1,0 +1,13 @@
+version: '3'
+services:
+  web:
+    image: ${IMAGE_NAME:-nginx}:${TAG:-latest}
+    ports:
+      - "${HOST_PORT:-8080}:80"
+    environment:
+      - API_URL=${API_URL:-https://api.example.com}
+      - DEBUG=${DEBUG:-false}
+      - REQUIRED_VAR=${REQUIRED_VAR:?REQUIRED_VAR must be set}
+    command: "echo $$PATH && echo ${IMAGE_NAME}"
+    volumes:
+      - ${DATA_DIR:-./data}:/app/data:ro

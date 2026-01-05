@@ -622,3 +622,133 @@ func TestInterpolateString_ComposeVolumePath(t *testing.T) {
 		t.Errorf("Expected '%s', got '%s'", expected, result)
 	}
 }
+
+// ============================================================================
+// Integration Tests - End-to-end YAML processing
+// ============================================================================
+
+func TestInterpolation_EndToEndYAML(t *testing.T) {
+	// Simulate full YAML with variables
+	yamlContent := `
+version: '3'
+services:
+  web:
+    image: ${IMAGE_NAME:-nginx}:${TAG:-latest}
+    ports:
+      - "${HOST_PORT:-8080}:80"
+    environment:
+      - DEBUG=${DEBUG:-false}
+`
+	env := makeEnv(
+		"IMAGE_NAME", "alpine",
+		"HOST_PORT", "9000",
+		"DEBUG", "true",
+	)
+
+	result, err := InterpolateString(yamlContent, env)
+	if err != nil {
+		t.Errorf("Unexpected error in YAML interpolation: %v", err)
+	}
+
+	// Check that variables were replaced
+	if !strings.Contains(result, "alpine:latest") {
+		t.Error("Expected 'alpine:latest' in result")
+	}
+	if !strings.Contains(result, "9000:80") {
+		t.Error("Expected '9000:80' in result")
+	}
+	if !strings.Contains(result, "DEBUG=true") {
+		t.Error("Expected 'DEBUG=true' in result")
+	}
+	// Original ${...} patterns should be gone
+	if strings.Contains(result, "${IMAGE_NAME}") || strings.Contains(result, "${HOST_PORT}") {
+		t.Error("Variables not fully interpolated")
+	}
+}
+
+func TestInterpolation_YAMLEscapedDollar(t *testing.T) {
+	yamlContent := `
+services:
+  web:
+    command: "echo $$PATH && echo ${VAR}"
+`
+	env := makeEnv("VAR", "value")
+
+	result, err := InterpolateString(yamlContent, env)
+	if err != nil {
+		t.Errorf("Unexpected error: %v", err)
+	}
+
+	// $$ should become $, ${VAR} should become value
+	if !strings.Contains(result, "echo $PATH") {
+		t.Error("Expected escaped $$ to become single $")
+	}
+	if !strings.Contains(result, "echo value") {
+		t.Error("Expected ${VAR} to be replaced with 'value'")
+	}
+}
+
+func TestInterpolation_YAMLErrorOnRequiredVar(t *testing.T) {
+	yamlContent := `
+services:
+  web:
+    environment:
+      - REQUIRED=${REQUIRED_VAR:?REQUIRED_VAR must be set}
+`
+	env := makeEnv() // Empty - missing REQUIRED_VAR
+
+	_, err := InterpolateString(yamlContent, env)
+	if err == nil {
+		t.Error("Expected error for missing required variable")
+	}
+	if !strings.Contains(err.Error(), "REQUIRED_VAR must be set") {
+		t.Errorf("Expected error message about REQUIRED_VAR, got: %s", err.Error())
+	}
+}
+
+func TestInterpolation_PrecedenceShellOverEnvFile(t *testing.T) {
+	// Simulate shell environment overriding .env file
+	env := makeEnv(
+		"VAR", "from_shell", // Shell value should win
+	)
+
+	result, err := InterpolateString("Value: ${VAR}", env)
+	if err != nil {
+		t.Errorf("Unexpected error: %v", err)
+	}
+
+	expected := "Value: from_shell"
+	if result != expected {
+		t.Errorf("Expected '%s', got '%s'", expected, result)
+	}
+}
+
+func TestInterpolation_MultipleServicesWithDefaults(t *testing.T) {
+	yamlContent := `
+services:
+  web:
+    image: ${WEB_IMAGE:-nginx}
+  db:
+    image: ${DB_IMAGE:-postgres}
+  cache:
+    image: ${CACHE_IMAGE:-redis}
+`
+	// Only provide one of the three
+	env := makeEnv("DB_IMAGE", "mysql")
+
+	result, err := InterpolateString(yamlContent, env)
+	if err != nil {
+		t.Errorf("Unexpected error: %v", err)
+	}
+
+	// Check defaults were used
+	if !strings.Contains(result, "nginx") {
+		t.Error("Expected default 'nginx' for WEB_IMAGE")
+	}
+	if !strings.Contains(result, "mysql") {
+		t.Error("Expected 'mysql' from env for DB_IMAGE")
+	}
+	if !strings.Contains(result, "redis") {
+		t.Error("Expected default 'redis' for CACHE_IMAGE")
+	}
+}
