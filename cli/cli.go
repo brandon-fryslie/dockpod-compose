@@ -11,6 +11,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"strings"
@@ -220,6 +221,30 @@ func main() {
 		return
 	}
 
+	// Step 1: Load .env file (if it exists) and merge with shell environment
+	dirWithComposeFile := filepath.Dir(dockerComposeFile)
+	envFile := filepath.Join(dirWithComposeFile, ".env")
+	envVars := make(map[string]string)
+
+	if f, err := os.Open(envFile); err == nil {
+		slog.Debug("loading .env file", "file", envFile)
+		envVars = meli.Parsedotenv(f)
+		f.Close()
+		slog.Debug("loaded variables from .env", "count", len(envVars))
+	} else {
+		slog.Debug(".env file not found, skipping", "file", envFile)
+	}
+
+	// Step 2: Merge shell environment (higher priority than .env)
+	for _, e := range os.Environ() {
+		pair := strings.SplitN(e, "=", 2)
+		if len(pair) == 2 {
+			envVars[pair[0]] = pair[1]
+		}
+	}
+	slog.Debug("merged environment variables", "total", len(envVars))
+
+	// Step 3: Read docker-compose file
 	slog.Debug("reading docker-compose file", "file", dockerComposeFile)
 	data, err := os.ReadFile(dockerComposeFile)
 	if err != nil {
@@ -228,6 +253,17 @@ func main() {
 		log.Fatalf("%+v", e)
 	}
 
+	// Step 4: Interpolate variables in YAML before unmarshaling
+	yamlString := string(data)
+	interpolatedYAML, err := meli.InterpolateString(yamlString, envVars)
+	if err != nil {
+		e := fmt.Errorf("unable to interpolate variables in docker-compose file: %w", err)
+		slog.Error("failed to interpolate variables", "error", e, "file", dockerComposeFile)
+		log.Fatalf("%+v", e)
+	}
+	data = []byte(interpolatedYAML)
+
+	// Step 5: Unmarshal YAML
 	var dockerCyaml meli.DockerComposeConfig
 	err = yaml.Unmarshal(data, &dockerCyaml)
 	if err != nil {

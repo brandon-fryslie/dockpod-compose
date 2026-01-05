@@ -25,6 +25,13 @@ const (
 // env holds key/value pair of valid environment variable
 type env map[string]string
 
+// Parsedotenv is an exported function to parse line by line any io.Reader supplied and returns the valid Env key/value pair of valid variables.
+// It expands the value of a variable from environment variable, but does not set the value to the environment itself.
+// This function is skipping any invalid lines and only processing the valid one.
+func Parsedotenv(r io.Reader) map[string]string {
+	return parsedotenv(r)
+}
+
 // parsedotenv is a function to parse line by line any io.Reader supplied and returns the valid Env key/value pair of valid variables.
 // It expands the value of a variable from environment variable, but does not set the value to the environment itself.
 // This function is skipping any invalid lines and only processing the valid one.
